@@ -8,8 +8,13 @@ import { renderEmail, sendEmail } from '@/lib/email';
  * "Meme of the week". Every week (Monday 00:00 UTC) has a theme from the list
  * below, rotating by itself so nobody has to pick one. After the week ends,
  * the daily cron picks the public meme from that week with the most likes
- * (at least one) and gives its author 5 GB for a year. The theme is a
+ * (at least one) and gives its author 5 GB for 3 months. The theme is a
  * suggestion: every public meme of the week competes.
+ *
+ * The campaign runs for CAMPAIGN_WEEKS weeks from MEME_CHALLENGE_START (env,
+ * a Monday, e.g. 2026-12-14): 13 weeks x 5 GB = 65 GB of prizes at most.
+ * Without the env, or after the last week, there is no challenge. A winner
+ * can win again only WIN_COOLDOWN_DAYS after their last win.
  */
 
 const DAY = 24 * 60 * 60 * 1000;
@@ -17,8 +22,24 @@ const WEEK = 7 * DAY;
 // Monday 2026-10-12 00:00 UTC: week 0 of the rotation.
 const EPOCH = Date.UTC(2026, 9, 12);
 export const PRIZE_BYTES = 5 * 1024 ** 3;
-const PRIZE_DAYS = 365;
+export const PRIZE_DAYS = 90;
 const MIN_LIKES = 1;
+export const CAMPAIGN_WEEKS = 13;
+const WIN_COOLDOWN_DAYS = 90;
+
+/** [start, end) of the campaign, or null when it is not configured. */
+export function challengeWindow(): { start: number; end: number } | null {
+  const ms = Date.parse(process.env.MEME_CHALLENGE_START || '');
+  if (!Number.isFinite(ms)) return null;
+  const start = weekAt(ms).start.getTime(); // align to the Monday
+  return { start, end: start + CAMPAIGN_WEEKS * WEEK };
+}
+
+/** Is the week starting at `weekStart` part of the campaign? */
+export function inChallenge(weekStart: Date): boolean {
+  const w = challengeWindow();
+  return !!w && weekStart.getTime() >= w.start && weekStart.getTime() < w.end;
+}
 
 export const THEMES: Array<{ sr: string; en: string }> = [
   { sr: 'Ponedeljak ujutru', en: 'Monday morning' },
@@ -62,8 +83,9 @@ export function weekAt(ms: number): WeekInfo {
 const authorOf = (m: FirebaseFirestore.DocumentData): string => m.authorId || m.userId || '';
 
 /** Settle last week once: pick the winner and grant the prize. Idempotent. */
-export async function settleLastWeek(): Promise<'settled' | 'no-entries' | 'already' | 'failed'> {
+export async function settleLastWeek(): Promise<'settled' | 'no-entries' | 'already' | 'failed' | 'off'> {
   const week = weekAt(Date.now() - WEEK);
+  if (!inChallenge(week.start)) return 'off';
   const ref = db.collection('memeChallenges').doc(week.id);
   try {
     if ((await ref.get()).exists) return 'already';
@@ -75,12 +97,20 @@ export async function settleLastWeek(): Promise<'settled' | 'no-entries' | 'alre
       .where('createdAt', '<', week.end)
       .orderBy('createdAt', 'desc') // same index as the Meme Wall feed
       .get();
+    // Authors who won in the last WIN_COOLDOWN_DAYS cannot win again yet.
+    const cooldown = new Set<string>();
+    const recent = await db
+      .collection('memeChallenges')
+      .where('settledAt', '>=', new Date(Date.now() - WIN_COOLDOWN_DAYS * DAY))
+      .get();
+    for (const c of recent.docs) if (c.data().winner?.userId) cooldown.add(c.data().winner.userId);
+
     let best: FirebaseFirestore.QueryDocumentSnapshot | null = null;
     for (const d of snap.docs) {
       const likes = d.data().likes || 0;
       // Boty campaign videos compete in their own rounds (lib/boty-campaign.ts).
       if (d.data().campaign) continue;
-      if (likes < MIN_LIKES || !authorOf(d.data())) continue;
+      if (likes < MIN_LIKES || !authorOf(d.data()) || cooldown.has(authorOf(d.data()))) continue;
       if (!best || likes > (best.data().likes || 0)) best = d;
     }
 
@@ -113,15 +143,15 @@ export async function settleLastWeek(): Promise<'settled' | 'no-entries' | 'alre
     await notify(m.userId, {
       type: 'system',
       memeId: best.id,
-      text: `Tvoj mim je Mim nedelje („${week.theme.sr}")! Dobijaš 5 GB na godinu dana. · Your meme is Meme of the Week! You get 5 GB for a year.`,
+      text: `Tvoj mim je Mim nedelje („${week.theme.sr}")! Dobijaš 5 GB na 3 meseca. · Your meme is Meme of the Week! You get 5 GB for 3 months.`,
     });
     if (user.email) {
       const origin = process.env.NEXT_PUBLIC_APP_URL || 'https://myphotomy.space';
       const mail = renderEmail({
         paragraphs: [
           `Čestitamo! Tvoj mim je pobedio kao Mim nedelje (tema: „${week.theme.sr}") sa ${m.likes} lajkova.`,
-          'Nagrada: 5 GB više prostora na godinu dana. Već je na tvom nalogu.',
-          `Congratulations! Your meme won Meme of the Week (theme: "${week.theme.en}") with ${m.likes} likes. Your prize, 5 GB more storage for a year, is already on your account.`,
+          'Nagrada: 5 GB više prostora na 3 meseca. Već je na tvom nalogu.',
+          `Congratulations! Your meme won Meme of the Week (theme: "${week.theme.en}") with ${m.likes} likes. Your prize, 5 GB more storage for 3 months, is already on your account.`,
         ],
         ctaLabel: 'Pogledaj mim · See the meme',
         ctaUrl: `${origin}/meme/${best.id}`,

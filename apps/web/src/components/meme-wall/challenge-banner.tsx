@@ -5,6 +5,8 @@ import Link from 'next/link';
 import { useI18n } from '@/i18n/client';
 
 interface Challenge {
+  active: boolean;
+  prizeMonths: number;
   theme: { sr: string; en: string };
   endsAt: string;
   prizeGB: number;
@@ -24,7 +26,7 @@ export function MemeChallengeBanner() {
       .catch(() => {});
   }, []);
 
-  if (!c) return null;
+  if (!c?.active) return null;
   const days = Math.max(0, Math.ceil((new Date(c.endsAt).getTime() - Date.now()) / 86400000));
 
   return (
@@ -39,8 +41,8 @@ export function MemeChallengeBanner() {
       </div>
       <div style={{ opacity: 0.9 }}>
         {sr
-          ? `Mim sa najviše lajkova ove nedelje osvaja ${c.prizeGB} GB na godinu dana. Još ${days} dana.`
-          : `The meme with the most likes this week wins ${c.prizeGB} GB for a year. ${days} days left.`}
+          ? `Mim sa najviše lajkova ove nedelje osvaja ${c.prizeGB} GB na ${c.prizeMonths} meseca. Još ${days} dana.`
+          : `The meme with the most likes this week wins ${c.prizeGB} GB for ${c.prizeMonths} months. ${days} days left.`}
       </div>
       {c.lastWinner && (
         <div style={{ marginTop: 6, opacity: 0.9 }}>

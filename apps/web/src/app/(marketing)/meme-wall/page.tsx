@@ -7,6 +7,7 @@ import { useT } from '@/i18n/client';
 import { MemeFeed } from '@/components/meme-wall/meme-feed';
 import { SharedMemeFeed } from '@/components/meme-wall/shared-meme-feed';
 import { MemeChallengeBanner } from '@/components/meme-wall/challenge-banner';
+import { BotyRoundBanner } from '@/components/meme-wall/boty-round-banner';
 import { MobileBottomNav } from '@/components/layout/mobile-bottom-nav';
 import { useIsMobile, useInboxPolling } from '@/lib/hooks';
 
@@ -44,6 +45,7 @@ export default function MemeWallPage() {
             {t('marketing.memeWall.subtitle')}
           </p>
           <MemeChallengeBanner />
+          <BotyRoundBanner />
           <div style={{ marginTop: 16, display: 'flex', gap: 12, justifyContent: 'center' }}>
             {user ? (
               <button

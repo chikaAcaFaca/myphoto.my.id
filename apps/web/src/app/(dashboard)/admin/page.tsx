@@ -4,6 +4,7 @@ import { useEffect, useState } from 'react';
 import { Loader2 } from 'lucide-react';
 import { getIdToken } from '@/lib/firebase';
 import { ContentQueue } from './content-queue';
+import { BotyCampaignAdmin } from './boty-campaign';
 
 /**
  * Owner-only funnel (Serbian only: one reader). Data from /api/admin/funnel,
@@ -130,6 +131,8 @@ export default function AdminPage() {
       </section>
 
       <ContentQueue />
+
+      <BotyCampaignAdmin />
 
       <section className="grid gap-6 md:grid-cols-2">
         <div>

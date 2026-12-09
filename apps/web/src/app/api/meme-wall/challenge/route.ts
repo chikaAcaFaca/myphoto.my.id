@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server';
 import { db } from '@/lib/firebase-admin';
-import { PRIZE_BYTES, weekAt } from '@/lib/meme-challenge';
+import { PRIZE_BYTES, PRIZE_DAYS, inChallenge, weekAt } from '@/lib/meme-challenge';
 
 export const dynamic = 'force-dynamic';
 
@@ -9,6 +9,10 @@ export async function GET() {
   const now = Date.now();
   const week = weekAt(now);
   const last = weekAt(now - 7 * 24 * 60 * 60 * 1000);
+  // Outside the campaign weeks there is no challenge (the banner hides itself).
+  if (!inChallenge(week.start)) {
+    return NextResponse.json({ active: false }, { headers: { 'Cache-Control': 'public, s-maxage=300' } });
+  }
   const settled = (await db.collection('memeChallenges').doc(last.id).get()).data();
 
   let lastWinner: { memeId: string; displayName: string; likes: number } | null = null;
@@ -22,7 +26,7 @@ export async function GET() {
   }
 
   return NextResponse.json(
-    { theme: week.theme, endsAt: week.end.toISOString(), prizeGB: PRIZE_BYTES / 1024 ** 3, lastWinner },
+    { active: true, theme: week.theme, endsAt: week.end.toISOString(), prizeGB: PRIZE_BYTES / 1024 ** 3, prizeMonths: Math.round(PRIZE_DAYS / 30), lastWinner },
     { headers: { 'Cache-Control': 'public, s-maxage=300, stale-while-revalidate=600' } }
   );
 }

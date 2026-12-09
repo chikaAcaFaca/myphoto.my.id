@@ -2,6 +2,7 @@ import { FieldValue } from 'firebase-admin/firestore';
 import { db } from '@/lib/firebase-admin';
 import { notify } from '@/lib/inbox';
 import { queueBotyReward } from '@/lib/boty-reward';
+import { scoreEntry, scoreRound } from '@/lib/boty-jury';
 import {
   EntryStats,
   JURY_GRACE_MS,
@@ -94,6 +95,8 @@ export async function approveEntry(memeId: string, adminId: string): Promise<{ r
   });
 
   await grantParticipation(m.authorId, memeId);
+  // Jury score right away, so the owner can review it during the round.
+  await scoreEntry(memeId).catch((e) => console.error('boty jury on approve failed', memeId, e));
   await notify(m.authorId, {
     type: 'system',
     memeId,
@@ -181,6 +184,7 @@ async function settleRound(round: Round, start: number): Promise<'settled' | 'al
   const ref = db.collection('botyRounds').doc(round.id);
   try {
     if ((await ref.get()).exists) return 'already';
+    await scoreRound(round.id).catch((e) => console.error('boty jury before settle failed', round.id, e));
 
     // Slots: this round's prize plus any that earlier rounds of the month did not give out.
     let carryIn = 0;

@@ -202,6 +202,18 @@ export async function POST(request: NextRequest) {
 
     // Get user info and check meme limits
     const userDoc = await db.collection('users').doc(userId).get();
+    // Posting needs a myphotomy.space account (users doc is created at sign-up
+    // on the site/app). A bare Firebase login, e.g. from Boty, is not enough.
+    if (!userDoc.exists) {
+      return NextResponse.json(
+        {
+          error: 'Da bi objavio na Meme Wall-u, registruj se na myphotomy.space. · Sign up at myphotomy.space to post.',
+          code: 'NOT_REGISTERED',
+          registerUrl: '/register',
+        },
+        { status: 403 }
+      );
+    }
     const userData = userDoc.data();
     const authorName = userData?.displayName || 'Anonymous';
     const storageLimit = userData?.storageLimit || 0;
@@ -290,6 +302,8 @@ export async function POST(request: NextRequest) {
         roundId: null,
         submittedAt: now,
         consent: { adult: true, publish: true, months: 12, version: '2026-12', at: now },
+        // Boty subtitle text of the video, for the jury (lib/boty-jury.ts).
+        transcript: String(body.transcript || '').slice(0, 4000),
       });
     }
 
