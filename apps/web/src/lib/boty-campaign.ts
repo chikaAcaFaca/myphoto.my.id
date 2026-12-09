@@ -254,13 +254,12 @@ async function settleMonth(month: string): Promise<'settled' | 'already' | 'no-w
 async function award(w: ScoredEntry, kind: 'round' | 'month', ref: string) {
   const user = (await db.collection('users').doc(w.authorId).get()).data();
   const prize = PRIZES[kind];
-  await queueBotyReward(`${kind}-${ref}-${w.memeId}`, {
-    uid: w.authorId,
-    email: user?.email || '',
-    ...prize,
-    reason: kind,
-    ref,
-  });
+  // The Boty server finds the account by e-mail; without one the prize cannot be delivered.
+  if (!user?.email) {
+    console.warn('boty prize: author has no e-mail', w.authorId, kind, ref);
+  } else {
+    await queueBotyReward(`${kind}-${ref}-${w.memeId}`, { uid: w.authorId, email: user.email, ...prize, reason: kind, ref });
+  }
   const what =
     kind === 'round'
       ? { sr: `pobednik runde ${ref}: 3 meseca Boty Premium`, en: `winner of round ${ref}: 3 months of Boty Premium` }

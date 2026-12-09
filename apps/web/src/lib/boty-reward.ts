@@ -4,8 +4,9 @@ import { db } from '@/lib/firebase-admin';
 
 /**
  * Boty package prizes for the "Moj Boty trenutak" campaign, sent to the Boty
- * server (boty/server/api/nagrada.php). Boty and myphotomy.space share the
- * Firebase project, so the uid is the same; the e-mail is a fallback.
+ * server (boty/server/api/nagrada.php). Boty (Firebase project boty-nknet) and
+ * myphotomy.space (myphotomyid) are separate projects, so the Boty server finds
+ * the account by Google e-mail; the uid sent is the myphotomy one, for the record.
  *
  * Outbox: every prize is first written to botyRewards/{key} (create() makes it
  * once only), then sent. Unsent prizes are retried by the daily cron, and the

@@ -38,6 +38,7 @@ async function getMeme(id: string) {
     shares: data.shares || 0,
     views: data.views || 0,
     commentCount: data.commentCount || 0,
+    botyCampaign: data.campaign === 'boty',
   };
 }
 
@@ -190,6 +191,25 @@ export default async function MemePage({ params, searchParams }: MemePageProps) 
           initialShares={meme.shares}
           initialCommentCount={meme.commentCount}
         />
+
+        {/* "Moj Boty trenutak": vote = like; installing Boty from here gives the author +10 votes. */}
+        {meme.botyCampaign && (
+          <div style={{ background: '#0F1E3D', border: '2px solid #19C3B1', borderRadius: 16, padding: 16, marginBottom: 24, color: '#fff', textAlign: 'center' }}>
+            <div style={{ fontWeight: 800 }}>🏆 Moj Boty trenutak</div>
+            <p style={{ margin: '6px 0 10px', opacity: 0.9, fontSize: 14 }}>
+              Glasaj lajkom ❤. Radiš u inostranstvu? Instaliraj Boty preko ovog linka i prijavi se: autoru videa to donosi +10 glasova.
+            </p>
+            <a
+              href={`https://play.google.com/store/apps/details?id=app.boty&referrer=${encodeURIComponent(`mbt-${meme.id}`)}`}
+              style={{ display: 'inline-block', background: '#19C3B1', color: '#0F1E3D', fontWeight: 800, padding: '10px 18px', borderRadius: 10, textDecoration: 'none' }}
+            >
+              Instaliraj Boty
+            </a>{' '}
+            <Link href="/moj-boty-trenutak" style={{ color: '#FFC93C', marginLeft: 8, fontSize: 14 }}>
+              Pravila
+            </Link>
+          </div>
+        )}
 
         {/* CTA */}
         <div style={{
