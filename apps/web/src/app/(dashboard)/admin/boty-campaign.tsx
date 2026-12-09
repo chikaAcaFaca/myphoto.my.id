@@ -16,6 +16,7 @@ interface Entry {
   roundId: string | null;
   likes: number;
   bonusNetworks: string[];
+  networksProposed: string[];
   juryScore: number | null;
   jury: { score?: number; reasons?: string; by?: string } | null;
   disqualified: boolean;
@@ -81,7 +82,7 @@ export function BotyCampaignAdmin() {
       <div className="flex flex-wrap items-center justify-between gap-2">
         <b>{e.authorName || e.id}</b>
         <span className="text-muted-foreground">
-          {mode === 'round' ? `❤ ${e.likes} · mreže ${e.bonusNetworks.length}` : `poslato ${e.submittedAt?.slice(0, 16).replace('T', ' ') || ''}`}
+ {mode === 'round' ? `❤ ${e.likes} · mreže ${e.bonusNetworks.length}${e.networksProposed.length > e.bonusNetworks.length ? ` (predloženo ${e.networksProposed.length})` : ''}` : `poslato ${e.submittedAt?.slice(0, 16).replace('T', ' ') || ''}`}
         </span>
       </div>
       {e.videoUrl && (
@@ -139,7 +140,11 @@ export function BotyCampaignAdmin() {
             <button
               className="rounded border px-3 py-1"
               onClick={() => {
-                const v = prompt('Linkovi objava na drugim mrežama (jedan po redu, +5 glasova svaki)', e.bonusNetworks.join('\n'));
+                // Prefilled with what the author sent from the app; keep only posts that really exist.
+                const v = prompt(
+                  'Linkovi objava na drugim mrežama (jedan po redu, +5 glasova svaki). Proveri da objava postoji i ima #reklama.',
+                  (e.bonusNetworks.length ? e.bonusNetworks : e.networksProposed).join('\n')
+                );
                 if (v !== null) act('networks', e.id, { links: v.split(/\s+/).filter(Boolean) });
               }}
             >

@@ -49,6 +49,7 @@ async function entryJson(d: FirebaseFirestore.DocumentSnapshot) {
     approved: !!m.approved,
     likes: m.likes || 0,
     bonusNetworks: m.bonusNetworks || [],
+    networksProposed: m.networksProposed || [],
     juryScore: typeof m.juryScore === 'number' ? m.juryScore : null,
     jury: m.jury ? { ...m.jury, at: m.jury.at?.toDate?.()?.toISOString?.() || null } : null,
     disqualified: !!m.disqualified,
