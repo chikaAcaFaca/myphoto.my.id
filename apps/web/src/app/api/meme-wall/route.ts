@@ -12,6 +12,7 @@ import {
   MAX_MEME_UPLOAD_SIZE,
 } from '@myphoto/shared';
 import { scheduleStorageNudge } from '@/lib/storage-nudge';
+import { CAMPAIGN, campaignOpen } from '@/lib/boty-campaign';
 
 export const dynamic = 'force-dynamic';
 // Room for the background video conversion scheduled after a response.
@@ -173,6 +174,32 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: 'Meme must have text' }, { status: 400 });
     }
 
+    // "Moj Boty trenutak" entry (sent from the Boty app): a video, adult and
+    // publishing consent ticked, hidden until an admin approves it.
+    const isCampaign = body.campaign === CAMPAIGN;
+    if (isCampaign) {
+      if (!campaignOpen()) {
+        return NextResponse.json({ error: 'Kampanja još nije počela.', code: 'CAMPAIGN_CLOSED' }, { status: 403 });
+      }
+      if (mediaType !== 'video' || !imageData) {
+        return NextResponse.json({ error: 'Kampanja prima samo video.', code: 'CAMPAIGN_VIDEO_ONLY' }, { status: 400 });
+      }
+      if (body.consent?.adult !== true || body.consent?.publish !== true) {
+        return NextResponse.json({ error: 'Potrebna je saglasnost (18+ i objava videa).', code: 'CAMPAIGN_CONSENT' }, { status: 400 });
+      }
+      const waiting = await db.collection('memes')
+        .where('campaign', '==', CAMPAIGN)
+        .where('authorId', '==', userId)
+        .where('approved', '==', false)
+        .get();
+      if (waiting.docs.some((d) => !d.data().rejected)) {
+        return NextResponse.json(
+          { error: 'Već imaš video koji čeka odobrenje.', code: 'CAMPAIGN_PENDING' },
+          { status: 409 }
+        );
+      }
+    }
+
     // Get user info and check meme limits
     const userDoc = await db.collection('users').doc(userId).get();
     const userData = userDoc.data();
@@ -254,6 +281,17 @@ export async function POST(request: NextRequest) {
       createdAt: now,
       updatedAt: now,
     };
+
+    if (isCampaign) {
+      Object.assign(memeData, {
+        campaign: CAMPAIGN,
+        isPublic: false,
+        approved: false,
+        roundId: null,
+        submittedAt: now,
+        consent: { adult: true, publish: true, months: 12, version: '2026-12', at: now },
+      });
+    }
 
     // Keep a link back to the source MyPhoto file for attribution, if any.
     if (fileId) {

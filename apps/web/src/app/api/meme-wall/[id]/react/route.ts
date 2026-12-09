@@ -3,6 +3,7 @@ import { db } from '@/lib/firebase-admin';
 import { verifyAuthWithRateLimit } from '@/lib/auth-utils';
 import { FieldValue } from 'firebase-admin/firestore';
 import { notify } from '@/lib/inbox';
+import { isCampaignMeme } from '@/lib/boty-campaign';
 
 export const dynamic = 'force-dynamic';
 
@@ -32,6 +33,11 @@ export async function POST(
     const result = await db.runTransaction(async (tx) => {
       const memeSnap = await tx.get(memeRef);
       if (!memeSnap.exists) return null;
+      // "Moj Boty trenutak" videos: only likes count as votes, and only once approved.
+      if (isCampaignMeme(memeSnap.data())) {
+        if (!memeSnap.data()!.approved) return null;
+        if (type === 'dislike') return 'campaign-dislike' as const;
+      }
 
       const existing = await tx.get(reactionRef);
       const prev: 'like' | 'dislike' | null = existing.exists ? existing.data()!.type : null;
@@ -70,6 +76,12 @@ export async function POST(
 
     if (!result) {
       return NextResponse.json({ error: 'Meme not found' }, { status: 404 });
+    }
+    if (result === 'campaign-dislike') {
+      return NextResponse.json(
+        { error: 'U kampanji „Moj Boty trenutak“ glasa se samo lajkom. · Only likes count in this campaign.', code: 'CAMPAIGN_LIKE_ONLY' },
+        { status: 400 }
+      );
     }
 
     const { newLike, authorId, ...payload } = result;

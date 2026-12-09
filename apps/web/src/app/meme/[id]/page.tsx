@@ -21,6 +21,7 @@ async function getMeme(id: string) {
   const doc = await db.collection('memes').doc(id).get();
   if (!doc.exists) return null;
   const data = doc.data()!;
+  if (data.campaign && !data.approved) return null; // waiting for approval
   const { imageUrl, posterUrl } = await memeMediaUrls(data);
   return {
     id: doc.id,

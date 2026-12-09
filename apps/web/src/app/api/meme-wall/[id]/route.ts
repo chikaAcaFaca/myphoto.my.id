@@ -22,9 +22,13 @@ export async function GET(
     }
 
     const data = doc.data()!;
+    const viewerId = await getOptionalUserId(request);
+    // A "Moj Boty trenutak" video waiting for approval is visible to its author only.
+    if (data.campaign && !data.approved && viewerId !== data.authorId) {
+      return NextResponse.json({ error: 'Meme not found' }, { status: 404 });
+    }
     const { imageUrl, posterUrl } = await memeMediaUrls(data);
 
-    const viewerId = await getOptionalUserId(request);
     let userReaction: 'like' | 'dislike' | null = null;
     if (viewerId) {
       try {
@@ -54,6 +58,9 @@ export async function GET(
       template: data.template || 'classic',
       createdAt: data.createdAt?.toDate?.()?.toISOString() || null,
       userReaction,
+      campaign: data.campaign || null,
+      approved: data.campaign ? !!data.approved : undefined,
+      roundId: data.roundId || null,
     });
   } catch (error) {
     console.error('Meme GET error:', error);

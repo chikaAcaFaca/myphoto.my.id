@@ -5,6 +5,8 @@ import { recalculateStorageLimit } from '@/lib/storage-limit';
 import { maybeSendStorageNudge } from '@/lib/storage-nudge';
 import { sendOnboardingEmails } from '@/lib/onboarding-emails';
 import { expirePrizes, settleLastWeek } from '@/lib/meme-challenge';
+import { settleBotyCampaign } from '@/lib/boty-campaign';
+import { sendPendingBotyRewards } from '@/lib/boty-reward';
 
 export const dynamic = 'force-dynamic';
 export const maxDuration = 300;
@@ -20,6 +22,7 @@ export const maxDuration = 300;
  *    new upload, e.g. accounts that were already full before this existed.
  * 4. Welcome emails on day 1, 3 and 7 after sign-up.
  * 5. Meme of the week: settle last week's winner (once), expire old prizes.
+ * 6. "Moj Boty trenutak": settle due rounds and months, retry unsent Boty prizes.
  *
  * Vercel Cron sends `Authorization: Bearer $CRON_SECRET` when CRON_SECRET is
  * set on the project; without it the route refuses to run.
@@ -78,6 +81,14 @@ export async function GET(request: NextRequest) {
     summary.prizesExpired = await expirePrizes();
   } catch (e) {
     console.error('over-quota cron: prize expiry failed', e);
+    summary.errors++;
+  }
+
+  try {
+    Object.assign(summary, await settleBotyCampaign());
+    summary.botyRewardsSent = await sendPendingBotyRewards();
+  } catch (e) {
+    console.error('over-quota cron: boty campaign failed', e);
     summary.errors++;
   }
 

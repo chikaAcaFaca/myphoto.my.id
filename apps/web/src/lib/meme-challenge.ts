@@ -58,6 +58,9 @@ export function weekAt(ms: number): WeekInfo {
   return { index, start, end: new Date(start.getTime() + WEEK), theme, id: start.toISOString().slice(0, 10) };
 }
 
+// Memes store the author as authorId (userId on older docs).
+const authorOf = (m: FirebaseFirestore.DocumentData): string => m.authorId || m.userId || '';
+
 /** Settle last week once: pick the winner and grant the prize. Idempotent. */
 export async function settleLastWeek(): Promise<'settled' | 'no-entries' | 'already' | 'failed'> {
   const week = weekAt(Date.now() - WEEK);
@@ -75,7 +78,9 @@ export async function settleLastWeek(): Promise<'settled' | 'no-entries' | 'alre
     let best: FirebaseFirestore.QueryDocumentSnapshot | null = null;
     for (const d of snap.docs) {
       const likes = d.data().likes || 0;
-      if (likes < MIN_LIKES || !d.data().userId) continue;
+      // Boty campaign videos compete in their own rounds (lib/boty-campaign.ts).
+      if (d.data().campaign) continue;
+      if (likes < MIN_LIKES || !authorOf(d.data())) continue;
       if (!best || likes > (best.data().likes || 0)) best = d;
     }
 
@@ -85,6 +90,7 @@ export async function settleLastWeek(): Promise<'settled' | 'no-entries' | 'alre
     }
 
     const m = best.data();
+    m.userId = authorOf(m);
     // create() fails if a parallel run already settled this week.
     await ref.create({
       theme: week.theme,
