@@ -43,7 +43,9 @@ export async function POST(request: NextRequest) {
 
   const ref = db.collection('memes').doc(memeId);
   const m = (await ref.get()).data();
-  if (!m || m.campaign !== CAMPAIGN || !m.approved) return NextResponse.json({ error: 'meme' }, { status: 404 });
+  if (!m || m.campaign !== CAMPAIGN || m.rejected) return NextResponse.json({ error: 'meme' }, { status: 404 });
+  // Not approved yet: the Boty server keeps the install and sends it again later.
+  if (!m.approved) return NextResponse.json({ error: 'not approved yet' }, { status: 409 });
 
   const author = (await db.collection('users').doc(m.authorId).get()).data();
   const authorHash = author?.email ? createHash('sha256').update(String(author.email).toLowerCase()).digest('hex') : '';

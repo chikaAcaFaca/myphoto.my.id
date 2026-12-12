@@ -4,6 +4,7 @@ import { verifyAuthWithRateLimit } from '@/lib/auth-utils';
 import { FieldValue } from 'firebase-admin/firestore';
 import { notify } from '@/lib/inbox';
 import { isCampaignMeme } from '@/lib/boty-campaign';
+import { parseRoundId } from '@/lib/boty-campaign-rules';
 
 export const dynamic = 'force-dynamic';
 
@@ -37,6 +38,9 @@ export async function POST(
       if (isCampaignMeme(memeSnap.data())) {
         if (!memeSnap.data()!.approved) return null;
         if (type === 'dislike') return 'campaign-dislike' as const;
+        // After the round the votes are final (the result is settled a day later): no new or removed likes.
+        const round = parseRoundId(String(memeSnap.data()!.roundId || ''));
+        if (round && Date.now() >= round.end.getTime()) return 'campaign-ended' as const;
       }
 
       const existing = await tx.get(reactionRef);
@@ -76,6 +80,12 @@ export async function POST(
 
     if (!result) {
       return NextResponse.json({ error: 'Meme not found' }, { status: 404 });
+    }
+    if (result === 'campaign-ended') {
+      return NextResponse.json(
+        { error: 'Runda je završena, glasovi su zaključani. · Voting for this round is closed.', code: 'CAMPAIGN_ROUND_ENDED' },
+        { status: 409 }
+      );
     }
     if (result === 'campaign-dislike') {
       return NextResponse.json(

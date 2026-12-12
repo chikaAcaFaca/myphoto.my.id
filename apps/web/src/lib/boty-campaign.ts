@@ -72,7 +72,7 @@ export async function approveEntry(memeId: string, adminId: string): Promise<{ r
 
   // One video per person per round: the first round from now where the author has none.
   let round = roundForApproval(Date.now());
-  for (let i = 0; i < 3; i++) {
+  for (;;) {
     const taken = await db
       .collection('memes')
       .where('campaign', '==', CAMPAIGN)
@@ -109,7 +109,8 @@ export async function rejectEntry(memeId: string, adminId: string, reason: strin
   const ref = db.collection('memes').doc(memeId);
   const m = (await ref.get()).data();
   if (!m || !isCampaignMeme(m) || m.approved) return false;
-  await ref.update({ rejected: true, rejectedReason: reason.slice(0, 300), rejectedBy: adminId, isPublic: false });
+  // The subtitle text was only for the jury: a rejected entry does not keep it.
+  await ref.update({ rejected: true, rejectedReason: reason.slice(0, 300), rejectedBy: adminId, isPublic: false, transcript: FieldValue.delete() });
   await notify(m.authorId, {
     type: 'system',
     memeId,
@@ -145,11 +146,14 @@ export async function roundStats(round: Round): Promise<EntryStats[]> {
   for (const d of snap.docs) {
     const m = d.data();
     if (!m.approved || m.rejected || m.disqualified || !m.authorId) continue;
+    // Voided votes live apart from the reactions (botyVoids/{voterId} or inst-{installer}),
+    // so un-liking and liking again cannot bring a voided vote back.
+    const voids = new Set((await d.ref.collection('botyVoids').get()).docs.map((v) => v.id));
     const likes = (await d.ref.collection('reactions').where('type', '==', 'like').get()).docs.filter(
-      (r) => r.id !== m.authorId && !r.data().void && r.data().createdAt?.toDate?.() < round.end
+      (r) => r.id !== m.authorId && !voids.has(r.id) && r.data().createdAt?.toDate?.() < round.end
     ).length;
     const installs = (await d.ref.collection('botyInstalls').get()).docs.filter(
-      (r) => r.data().createdAt?.toDate?.() < round.end
+      (r) => !voids.has(`inst-${r.id}`) && r.data().createdAt?.toDate?.() < round.end
     ).length;
     const networks = Array.isArray(m.bonusNetworks) ? m.bonusNetworks.length : 0;
     const jury = typeof m.juryScore === 'number' ? m.juryScore : null;
@@ -206,6 +210,9 @@ async function settleRound(round: Round, start: number): Promise<'settled' | 'al
     const isLastOfMonth = nextRound(round).month !== round.month;
     const carryOut = isLastOfMonth ? 0 : slots - winners.length; // unused prizes lapse at month end
 
+    // Prizes first (idempotent per key), then the round is marked settled: if queueing fails,
+    // the round stays open and the next cron run tries again, so no winner loses a prize.
+    for (const w of winners) await queuePrize(w, 'round', round.id);
     await ref.create({
       month: round.month,
       start: round.start,
@@ -217,7 +224,7 @@ async function settleRound(round: Round, start: number): Promise<'settled' | 'al
       settledAt: FieldValue.serverTimestamp(),
     });
 
-    for (const w of winners) await award(w, 'round', round.id);
+    for (const w of winners) await tellWinner(w, 'round', round.id);
     return winners.length ? 'settled' : 'no-winner';
   } catch (e: any) {
     if (e?.code === 6) return 'already'; // a parallel run settled it
@@ -236,13 +243,14 @@ async function settleMonth(month: string): Promise<'settled' | 'already' | 'no-w
     if (rounds.some((r) => !r.exists)) return 'failed'; // wait until every round is settled
     const all: ScoredEntry[] = rounds.flatMap((r) => (r.data()!.entries || []) as ScoredEntry[]);
     const winner = pickMonthWinner(all);
+    if (winner) await queuePrize(winner, 'month', month);
     await ref.create({
       winner: winner ? { memeId: winner.memeId, authorId: winner.authorId, votes: winner.votes } : null,
       entries: all.length,
       settledAt: FieldValue.serverTimestamp(),
     });
     if (!winner) return 'no-winner';
-    await award(winner, 'month', month);
+    await tellWinner(winner, 'month', month);
     return 'settled';
   } catch (e: any) {
     if (e?.code === 6) return 'already';
@@ -251,15 +259,18 @@ async function settleMonth(month: string): Promise<'settled' | 'already' | 'no-w
   }
 }
 
-async function award(w: ScoredEntry, kind: 'round' | 'month', ref: string) {
+async function queuePrize(w: ScoredEntry, kind: 'round' | 'month', ref: string) {
   const user = (await db.collection('users').doc(w.authorId).get()).data();
-  const prize = PRIZES[kind];
   // The Boty server finds the account by e-mail; without one the prize cannot be delivered.
   if (!user?.email) {
     console.warn('boty prize: author has no e-mail', w.authorId, kind, ref);
-  } else {
-    await queueBotyReward(`${kind}-${ref}-${w.memeId}`, { uid: w.authorId, email: user.email, ...prize, reason: kind, ref });
+    return;
   }
+  await queueBotyReward(`${kind}-${ref}-${w.memeId}`, { uid: w.authorId, email: user.email, ...PRIZES[kind], reason: kind, ref });
+}
+
+/** Inbox message to the winner; best effort (the prize is already queued). */
+async function tellWinner(w: ScoredEntry, kind: 'round' | 'month', ref: string) {
   const what =
     kind === 'round'
       ? { sr: `pobednik runde ${ref}: 3 meseca Boty Premium`, en: `winner of round ${ref}: 3 months of Boty Premium` }
@@ -268,5 +279,5 @@ async function award(w: ScoredEntry, kind: 'round' | 'month', ref: string) {
     type: 'system',
     memeId: w.memeId,
     text: `Čestitamo! Tvoj Boty video je ${what.sr} (${w.votes} glasova). · Congratulations! Your Boty video is the ${what.en} (${w.votes} votes).`,
-  });
+  }).catch((e) => console.error('boty winner notify failed', w.memeId, e));
 }

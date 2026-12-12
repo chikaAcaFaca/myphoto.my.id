@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { FieldValue } from 'firebase-admin/firestore';
 import { db } from '@/lib/firebase-admin';
-import { generateUploadUrl } from '@/lib/s3';
+import { deleteObject, generateUploadUrl } from '@/lib/s3';
 import { generateFileId, MAX_MEME_UPLOAD_SIZE } from '@myphoto/shared';
 import { CAMPAIGN, campaignOpen } from '@/lib/boty-campaign';
 import { myphotomyUserByEmail, verifyBotyToken } from '@/lib/boty-token';
@@ -99,6 +99,7 @@ export async function POST(request: NextRequest) {
     batch.delete(ref);
     if (m.size) batch.update(db.collection('users').doc(userId), { storageUsed: FieldValue.increment(-m.size) });
     await batch.commit();
+    if (m.s3Key) await deleteObject(m.s3Key).catch((e) => console.warn('boty cancel: s3 delete failed', m.s3Key, e));
     return NextResponse.json({ ok: true });
   }
 

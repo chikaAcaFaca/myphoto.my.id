@@ -51,11 +51,12 @@ export function juryConfigured(): boolean {
 }
 
 /** Score one entry and store the result. Returns null when not possible. */
-export async function scoreEntry(memeId: string): Promise<JuryResult | null> {
+export async function scoreEntry(memeId: string, force = false): Promise<JuryResult | null> {
   if (!juryConfigured()) return null;
   const ref = db.collection('memes').doc(memeId);
   const m = (await ref.get()).data();
-  if (!m || m.jury?.by === 'admin') return null;
+  // An owner's score is kept unless the owner asks for a new one (force); on failure it stays.
+  if (!m || (m.jury?.by === 'admin' && !force)) return null;
 
   const transcript = String(m.transcript || '').slice(0, 4000);
   const { posterUrl } = await memeMediaUrls(m).catch(() => ({ posterUrl: null as string | null }));

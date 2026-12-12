@@ -69,7 +69,13 @@ export async function GET(request: NextRequest) {
   const votesOf = new URL(request.url).searchParams.get('votes');
   if (votesOf) {
     if (who.jury) return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
-    const likes = await db.collection('memes').doc(votesOf).collection('reactions').where('type', '==', 'like').get();
+    const memeRef = db.collection('memes').doc(votesOf);
+    const [likes, voidSnap, installSnap] = await Promise.all([
+      memeRef.collection('reactions').where('type', '==', 'like').get(),
+      memeRef.collection('botyVoids').get(),
+      memeRef.collection('botyInstalls').get(),
+    ]);
+    const voids = new Set(voidSnap.docs.map((v) => v.id));
     const users = likes.size ? await db.getAll(...likes.docs.map((r) => db.collection('users').doc(r.id))) : [];
     const votes = likes.docs.map((r, i) => {
       const at = r.data().createdAt?.toDate?.() as Date | undefined;
@@ -82,9 +88,22 @@ export async function GET(request: NextRequest) {
         at: at?.toISOString() || null,
         accountCreated: created?.toISOString() || null,
         newAccount,
-        void: !!r.data().void,
+        void: voids.has(r.id),
       };
     });
+    // Installs via the personal link (+10 each): the Boty server only knows a hash of the e-mail.
+    // Many in a short time are worth a look; they can be voided like likes (voterId "inst-<hash>").
+    for (const d of installSnap.docs) {
+      const at = d.data().createdAt?.toDate?.() as Date | undefined;
+      votes.push({
+        voterId: `inst-${d.id}`,
+        name: `instalacija (+10) ${d.id.slice(0, 6)}`,
+        at: at?.toISOString() || null,
+        accountCreated: at?.toISOString() || null,
+        newAccount: true,
+        void: voids.has(`inst-${d.id}`),
+      });
+    }
     return NextResponse.json({ votes, newAccounts: votes.filter((v) => v.newAccount).length });
   }
 
@@ -145,8 +164,7 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ ok: true });
     }
     case 'rescore':
-      if (m.jury?.by === 'admin') await ref.update({ 'jury.by': 'claude-pending' });
-      return NextResponse.json({ result: await scoreEntry(id) });
+      return NextResponse.json({ result: await scoreEntry(id, true) });
     case 'networks': {
       const links = (Array.isArray(body.links) ? body.links : [])
         .map((l: unknown) => String(l).trim())
@@ -161,7 +179,8 @@ export async function POST(request: NextRequest) {
     case 'void-vote': {
       const voter = String(body.voterId || '');
       if (!voter) return NextResponse.json({ error: 'voterId' }, { status: 400 });
-      await ref.collection('reactions').doc(voter).update({ void: true, voidedBy: who.id, voidedAt: FieldValue.serverTimestamp() });
+      // Kept apart from the reaction, so un-liking and liking again cannot undo it.
+      await ref.collection('botyVoids').doc(voter.slice(0, 128)).set({ voidedBy: who.id, voidedAt: FieldValue.serverTimestamp() });
       return NextResponse.json({ ok: true });
     }
     default:
